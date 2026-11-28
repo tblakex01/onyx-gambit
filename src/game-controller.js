@@ -15,7 +15,7 @@ import {
 } from './game-types.js';
 import {
   createChessFromFen,
-  createReplayFramesFromHistory,
+  createReplayFrames,
   deserializeSavedGame,
   parseFenText,
   parsePgnText,
@@ -61,7 +61,7 @@ export class GameController {
     this.aiTimer = null;
     this.replayTimer = null;
     this.tickTimer = globalThis.setInterval(() => this.onTick(), 200);
-    this.startNewGame(createDefaultSetup());
+    this.startNewGame();
     this.attachEngineStatus();
   }
 
@@ -131,11 +131,10 @@ export class GameController {
     this.clock.configure(createClockConfig(this.setup.clockConfig));
     this.clock.start(this.chess.turn());
     this.emit('board-sync', { displayFen: this.getDisplayFen() });
-    this.persistAutosave();
   }
 
   restart() {
-    this.startNewGame(this.setup);
+    this.setModeSetup(this.setup);
   }
 
   createAnalysisState(enabled, reviewAnnotations = []) {
@@ -376,6 +375,7 @@ export class GameController {
 
   setModeSetup(setupOverrides) {
     this.startNewGame(setupOverrides);
+    this.persistAutosave();
   }
 
   setAnalysisEnabled(enabled) {
@@ -505,12 +505,13 @@ export class GameController {
   }
 
   rebuildReplay(active, delayMs = this.replay?.delayMs ?? this.autoplayDelayMs ?? 900) {
+    const frames = createReplayFrames(this.chess);
     this.replay = {
       active,
-      index: this.chess.history().length,
+      index: frames.length - 1,
       autoplay: false,
       delayMs,
-      frames: createReplayFramesFromHistory(this.chess.history({ verbose: true })),
+      frames,
     };
   }
 
@@ -605,6 +606,7 @@ export class GameController {
     });
     if (!loaded?.content) return false;
     this.loadSavedGame(loaded.content);
+    this.persistAutosave();
     return true;
   }
 
@@ -641,7 +643,6 @@ export class GameController {
     this.clock.hydrate(saved.clockConfig, saved.clockState);
     this.pendingBoardSettle = false;
     this.emit('board-sync', { displayFen: this.getDisplayFen() });
-    this.persistAutosave();
   }
 
   async exportPgn() {

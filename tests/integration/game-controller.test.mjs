@@ -235,6 +235,53 @@ test('replay autoplay advances through recorded frames', async () => {
   controller.destroy();
 });
 
+test('replay shows the initial and intermediate positions of a game started from FEN', async (t) => {
+  const { controller } = createController();
+  t.after(() => controller.destroy());
+  const initialFen = '4k3/7p/8/8/8/8/P7/4K3 b - - 7 23';
+  const afterBlack = '4k3/8/7p/8/8/8/P7/4K3 w - - 0 24';
+  const liveFen = '4k3/8/7p/8/P7/8/8/4K3 b - - 0 24';
+  controller.loadFen(initialFen);
+
+  controller.handleSquareClick('h7');
+  controller.handleSquareClick('h6');
+  await controller.notifyBoardSettled();
+  controller.handleSquareClick('a2');
+  controller.handleSquareClick('a4');
+  await controller.notifyBoardSettled();
+
+  controller.replayFirst();
+  assert.equal(controller.getSnapshot().displayFen, initialFen);
+  assert.equal(controller.getSnapshot().fen, liveFen);
+  controller.replayNext();
+  assert.equal(controller.getSnapshot().displayFen, afterBlack);
+  controller.replayLast();
+  assert.equal(controller.getSnapshot().displayFen, liveFen);
+  assert.equal(controller.getSnapshot().inReplay, false);
+});
+
+test('startup restores an existing autosave before any new game state is written', async (t) => {
+  const savedFen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const savedGame = JSON.stringify({ fen: savedFen, pgn: '1. e4 *', mode: GAME_MODES.HUMAN });
+  let autosave = savedGame;
+  const controller = new GameController({
+    engineApi: new FakeEngine(),
+    storageApi: {
+      saveAutosave: async (content) => { autosave = content; },
+      loadAutosave: async () => autosave,
+    },
+  });
+  t.after(() => controller.destroy());
+
+  assert.equal(await controller.restoreAutosave(), true);
+  assert.equal(controller.getSnapshot().fen, savedFen);
+  assert.equal(autosave, savedGame);
+
+  controller.handleSquareClick('e7');
+  controller.handleSquareClick('e5');
+  assert.equal(JSON.parse(autosave).fen, 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2');
+});
+
 test('restoreAutosave falls back to a fresh game when the save is invalid', async () => {
   const controller = new GameController({
     engineApi: new FakeEngine(),

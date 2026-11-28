@@ -23,40 +23,31 @@ export function createChessFromFen(fen) {
   return chess;
 }
 
-export function createReplayFramesFromHistory(verboseHistory = []) {
-  const chess = new Chess();
-  const frames = [
+export function createReplayFrames(chess) {
+  const history = chess.history({ verbose: true });
+  const firstMove = history[0];
+  return [
     {
       index: 0,
-      fen: chess.fen(),
+      fen: firstMove?.before ?? chess.fen(),
       move: null,
       san: null,
-      turn: chess.turn(),
+      turn: firstMove?.color ?? chess.turn(),
     },
-  ];
-
-  verboseHistory.forEach((move, moveIndex) => {
-    chess.move({
-      from: move.from,
-      to: move.to,
-      promotion: move.promotion ?? 'q',
-    });
-    frames.push({
-      index: moveIndex + 1,
-      fen: chess.fen(),
+    ...history.map((move, index) => ({
+      index: index + 1,
+      fen: move.after,
       move,
       san: move.san,
-      turn: chess.turn(),
-    });
-  });
-
-  return frames;
+      turn: move.after.split(' ')[1],
+    })),
+  ];
 }
 
 export function buildReplayFramesFromPgn(pgn) {
   const loaded = new Chess();
   loaded.loadPgn(normalizePgnText(pgn));
-  return createReplayFramesFromHistory(loaded.history({ verbose: true }));
+  return createReplayFrames(loaded);
 }
 
 export function serializeSavedGame(snapshot) {

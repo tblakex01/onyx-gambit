@@ -191,7 +191,9 @@ populateDifficultySelect(refs.whiteDifficulty);
 populateDifficultySelect(refs.blackDifficulty);
 
 const scene = new BoardScene(document.querySelector('#board-canvas'), {
-  onSquareClick: (square) => controller.handleSquareClick(square),
+  onSquareClick: (square) => {
+    if (appInitialized) controller.handleSquareClick(square);
+  },
 });
 
 const controller = new GameController({

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright';
@@ -15,6 +16,7 @@ const qaInventory = [
   'Claim: AI Play can autoplay multiple turns and pause/resume without race conditions.',
   'Claim: Replay controls can step away from live play and return to the latest position.',
   'Claim: Loading a FEN restores the exact board position.',
+  'Claim: Relaunching restores the autosaved match before the renderer reports ready.',
   'Control: New game resets state.',
   'Control: Undo reverts the latest ply.',
   'Control: Flip view changes the camera without clipping the layout.',
@@ -128,8 +130,8 @@ async function fillValue(window, selector, value) {
   await window.locator(selector).fill(String(value));
 }
 
-async function launchAppWindow() {
-  const app = await electron.launch({ args: ['.'], cwd: appRoot });
+async function launchAppWindow(profileDir) {
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${profileDir}`], cwd: appRoot });
   const window = await app.firstWindow();
   await waitForReady(window);
   await ensureViewportFit(window);
@@ -139,11 +141,12 @@ async function launchAppWindow() {
 async function main() {
   console.log(qaInventory.join('\n'));
   await fs.mkdir(artifactDir, { recursive: true });
+  const profileDir = await fs.mkdtemp(path.join(os.tmpdir(), 'onyx-gambit-e2e-'));
 
   let app;
   let window;
   try {
-    ({ app, window } = await launchAppWindow());
+    ({ app, window } = await launchAppWindow(profileDir));
 
     await window.screenshot({ path: path.join(artifactDir, 'initial-view.png') });
     await window.waitForFunction(() => document.querySelectorAll('#analysis-guide li').length === 3);
@@ -242,11 +245,24 @@ async function main() {
     assert.equal(state.history[1].color, 'b', 'AI should answer with a black move');
     assert.equal(state.history[1].from.length, 2, 'AI move should include a valid origin square');
     await window.screenshot({ path: path.join(artifactDir, 'play-against-ai.png') });
+    const savedFen = state.liveFen;
+    await window.waitForFunction(async (fen) => {
+      try {
+        const save = await window.chessBridge.storage.loadAutosave();
+        return save && JSON.parse(save).fen === fen;
+      } catch (error) {
+        if (error instanceof SyntaxError) return false;
+        throw error;
+      }
+    }, savedFen);
 
     await app.close();
     app = null;
     window = null;
-    ({ app, window } = await launchAppWindow());
+    ({ app, window } = await launchAppWindow(profileDir));
+    const restored = await getState(window);
+    assert.equal(restored.liveFen, savedFen, 'startup should restore the autosaved board');
+    assert.equal(restored.history.length, 2, 'startup should restore the move history');
 
     await setMode(window, 'AI Play');
     await fillValue(window, '#autoplay-delay', 0);
@@ -277,6 +293,7 @@ async function main() {
     assert.deepEqual(await pieceAt(window, 'e2'), { type: 'q', color: 'w' }, 'FEN load should restore the white queen on e2');
   } finally {
     await app?.close().catch(() => {});
+    await fs.rm(profileDir, { recursive: true, force: true });
   }
 }
 

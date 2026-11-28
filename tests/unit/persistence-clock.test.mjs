@@ -34,6 +34,18 @@ test('pgn and fen helpers restore exact positions', () => {
   assert.equal(frames.at(-1).fen, parsedPgn.fen);
 });
 
+test('PGN replay honors the custom starting position in the FEN tag', () => {
+  const initialFen = '4k3/7p/8/8/8/8/P7/4K3 b - - 7 23';
+  const frames = buildReplayFramesFromPgn(`[SetUp "1"]\n[FEN "${initialFen}"]\n\n23... h6 *`);
+
+  assert.equal(frames.length, 2);
+  assert.equal(frames[0].fen, initialFen);
+  assert.equal(frames[0].turn, 'b');
+  assert.equal(frames[1].fen, '4k3/8/7p/8/8/8/P7/4K3 w - - 0 24');
+  assert.equal(frames[1].turn, 'w');
+  assert.equal(frames[1].san, 'h6');
+});
+
 test('fen helper rejects multiline or oversized input', () => {
   assert.throws(() => parseFenText('8/8/8/8/8/8/8/8 w - - 0 1\nstop'), /line breaks/);
   assert.throws(() => parseFenText('x'.repeat(121)), /<= 120 characters/);
